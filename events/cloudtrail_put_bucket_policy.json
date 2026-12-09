@@ -1,0 +1,22 @@
+{
+  "version": "0",
+  "id": "example-event-id-0001",
+  "detail-type": "AWS API Call via CloudTrail",
+  "source": "aws.s3",
+  "account": "111122223333",
+  "time": "2026-01-15T10:30:00Z",
+  "region": "ap-south-1",
+  "detail": {
+    "eventSource": "s3.amazonaws.com",
+    "eventName": "PutBucketPolicy",
+    "eventTime": "2026-01-15T10:30:00Z",
+    "eventID": "example-cloudtrail-id",
+    "userIdentity": {
+      "type": "AssumedRole",
+      "arn": "arn:aws:sts::111122223333:assumed-role/ExampleRole/session"
+    },
+    "requestParameters": {
+      "bucketName": "cloud-ir-training-example"
+    }
+  }
+}

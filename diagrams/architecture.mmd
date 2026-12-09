@@ -1,0 +1,11 @@
+flowchart LR
+    CT[CloudTrail Management Events] --> EB[Amazon EventBridge Rule]
+    EB --> AL[Alert Lambda]
+    AL --> SNS[Amazon SNS Topic]
+    SNS --> SOC[Security Team / Incident Ticket]
+    SOC --> IR[Incident Runbook: Detect, Analyze, Contain, Eradicate, Recover]
+    FIND[Trusted Security Finding] --> S3R[S3 Remediation Lambda]
+    FIND --> SGR[Security Group Remediation Lambda]
+    S3R --> S3[(Allowlisted S3 Bucket)]
+    SGR --> SG[Allowlisted Security Group]
+    IR --> VERIFY[Human Validation and Recovery]

@@ -1,0 +1,12 @@
+Assignment: Build a Cloud Security Incident Response Runbook with Automated Alerting
+
+Deliverable: Cloud Security Incident Response Runbook with Automated Alerting
+Scope: Simulated AWS environment; no real account deployment is required.
+Key components:
+- NIST-aligned S3 exposure incident runbook
+- CloudFormation monitoring stack with S3 lab bucket, SNS, Lambda and EventBridge
+- Two finding-driven Lambda remediation playbooks
+- Manual intervention and automation-failure guidance
+- Sample events, architecture diagram, and local unit tests
+
+Safety note: The training bucket is not publicly exposed by default. The project demonstrates suspicious configuration detection and safe remediation. Use only a disposable AWS lab account and no real data.

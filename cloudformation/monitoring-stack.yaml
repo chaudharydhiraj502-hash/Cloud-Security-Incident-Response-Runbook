@@ -1,0 +1,163 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Lab-only cloud incident monitoring stack: labeled S3 training bucket,
+  SNS alert topic, Lambda alert handler, and EventBridge rule for suspicious APIs.
+
+Parameters:
+  AlertEmail:
+    Type: String
+    Description: Email address for the SNS subscription. Confirm the subscription.
+    AllowedPattern: '^[^@]+@[^@]+\.[^@]+$'
+  LabBucketName:
+    Type: String
+    Description: Globally unique name for the lab bucket.
+    MinLength: 3
+    MaxLength: 63
+    AllowedPattern: '^[a-z0-9][a-z0-9.-]*[a-z0-9]$'
+
+Resources:
+  LabBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Ref LabBucketName
+      Tags:
+        - Key: Purpose
+          Value: CloudIR-Training-Only
+        - Key: DataClassification
+          Value: No-Real-Data
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+
+  AlertTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: cloud-ir-runbook-alerts
+      DisplayName: Cloud Security Incident Alerts
+
+  AlertEmailSubscription:
+    Type: AWS::SNS::Subscription
+    Properties:
+      Protocol: email
+      Endpoint: !Ref AlertEmail
+      TopicArn: !Ref AlertTopic
+
+  AlertLambdaRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
+      Policies:
+        - PolicyName: PublishToIncidentTopic
+          PolicyDocument:
+            Version: '2012-10-17'
+            Statement:
+              - Effect: Allow
+                Action: sns:Publish
+                Resource: !Ref AlertTopic
+
+  AlertHandler:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: cloud-ir-runbook-lab-alert-handler
+      Runtime: python3.11
+      Handler: index.lambda_handler
+      Role: !GetAtt AlertLambdaRole.Arn
+      Timeout: 15
+      MemorySize: 128
+      Environment:
+        Variables:
+          SNS_TOPIC_ARN: !Ref AlertTopic
+      Code:
+        ZipFile: |
+          import json
+          import os
+          import boto3
+          from datetime import datetime, timezone
+
+          sns = boto3.client("sns")
+
+          def lambda_handler(event, context):
+              detail = event.get("detail", {})
+              request = detail.get("requestParameters", {}) or {}
+              response = detail.get("responseElements", {}) or {}
+              event_name = detail.get("eventName", "UnknownEvent")
+              source = detail.get("eventSource", "unknown")
+              principal = (detail.get("userIdentity", {}) or {}).get("arn", "unknown")
+              bucket = request.get("bucketName", "not-specified")
+              message = {
+                  "severity": "HIGH",
+                  "title": "Suspicious cloud API activity",
+                  "eventName": event_name,
+                  "eventSource": source,
+                  "principalArn": principal,
+                  "bucketName": bucket,
+                  "eventTime": detail.get("eventTime", datetime.now(timezone.utc).isoformat()),
+                  "eventId": detail.get("eventID", "not-provided"),
+                  "responseElementsPresent": bool(response),
+                  "triage": "Validate actor, resource, change authorization, and effective exposure."
+              }
+              sns.publish(
+                  TopicArn=os.environ["SNS_TOPIC_ARN"],
+                  Subject=f"Cloud security alert: {event_name}"[:100],
+                  Message=json.dumps(message, indent=2, default=str)
+              )
+              print(json.dumps(message, default=str))
+              return {"statusCode": 200, "alert": message}
+
+  SuspiciousApiRule:
+    Type: AWS::Events::Rule
+    Properties:
+      Name: cloud-ir-suspicious-api-events
+      Description: Alert on bucket policy/ACL changes and security group ingress changes.
+      State: ENABLED
+      EventPattern:
+        source:
+          - aws.s3
+          - aws.ec2
+        detail-type:
+          - AWS API Call via CloudTrail
+        detail:
+          eventSource:
+            - s3.amazonaws.com
+            - ec2.amazonaws.com
+          eventName:
+            - PutBucketPolicy
+            - PutBucketAcl
+            - DeletePublicAccessBlock
+            - AuthorizeSecurityGroupIngress
+            - ModifySecurityGroupRules
+      Targets:
+        - Arn: !GetAtt AlertHandler.Arn
+          Id: AlertHandlerTarget
+
+  AllowEventBridgeInvoke:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref AlertHandler
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt SuspiciousApiRule.Arn
+
+Outputs:
+  LabBucketName:
+    Description: Training bucket name; keep real data out.
+    Value: !Ref LabBucket
+  AlertTopicArn:
+    Value: !Ref AlertTopic
+  AlertLambdaName:
+    Value: !Ref AlertHandler
+  EventRuleName:
+    Value: !Ref SuspiciousApiRule
